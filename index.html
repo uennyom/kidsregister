@@ -1,0 +1,1410 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>こどもレジ</title>
+  <!-- PWA（ホームがめんに ついか／オフライン対応） -->
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#ff7a45">
+  <!-- iOS（iPad/iPhone）でアプリのように ぜんがめん表示 -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="こどもレジ">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="icon" type="image/png" href="icon-192.png">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --primary: #FF6B6B;
+      --secondary: #4ECDC4;
+      --accent: #FFE66D;
+      --green: #6BCB77;
+      --bg: #FFF9F0;
+      --shadow: 0 4px 12px rgba(0,0,0,0.15);
+    }
+    body {
+      font-family: 'Segoe UI', 'Hiragino Maru Gothic ProN', sans-serif;
+      background: var(--bg);
+      color: #333;
+      min-height: 100vh;
+      user-select: none;
+    }
+
+    /* HEADER */
+    header {
+      background: linear-gradient(135deg, var(--primary), #FF8E53);
+      color: white;
+      padding: 12px 16px;
+      display: flex; align-items: center; justify-content: space-between;
+      box-shadow: var(--shadow);
+      position: sticky; top: 0; z-index: 100;
+    }
+    header h1 { font-size: 1.6rem; font-weight: 900; letter-spacing: 2px; }
+    header .hbtns { display: flex; gap: 8px; }
+    header button {
+      background: rgba(255,255,255,0.25);
+      border: 2px solid rgba(255,255,255,0.6);
+      color: white; border-radius: 50px;
+      padding: 6px 14px; font-size: 1rem; cursor: pointer;
+    }
+    header button:hover { background: rgba(255,255,255,0.4); }
+
+    /* LAYOUT */
+    .app { display: flex; flex-direction: column; height: calc(100vh - 60px); }
+
+    /* CONVEYOR BELT (回転寿司) */
+    .product-area {
+      flex: 1; overflow: hidden;
+      background: linear-gradient(#ffe8cc, #ffd9a8);
+      display: flex; flex-direction: column;
+      position: relative;
+    }
+    .belt-lane {
+      flex: 0 0 152px; height: 152px; position: relative; overflow: hidden;
+      display: flex; align-items: center;
+      border-top: 4px solid rgba(255,255,255,0.7);
+      border-bottom: 4px solid rgba(0,0,0,0.12);
+      box-shadow: inset 0 6px 10px rgba(0,0,0,0.08), inset 0 -6px 10px rgba(0,0,0,0.08);
+    }
+    .belt-lane.food  { background: linear-gradient(#ffe1ec, #ffcfe0); }
+    .belt-lane.other { background: linear-gradient(#dcebff, #c6dcff); }
+    /* カラフルに動くベルトの模様（商品と同じ等速・同じむきで流れる） */
+    .belt-lane::before {
+      content: ''; position: absolute; top: 0; bottom: 0; left: -144px; right: -144px;
+      pointer-events: none; opacity: 0.6; will-change: transform;
+      background: repeating-linear-gradient(90deg,
+        #ff9aa2 0 24px, #ffd59e 24px 48px, #fdfd96 48px 72px,
+        #b5ead7 72px 96px, #a0c4ff 96px 120px, #cdb4f6 120px 144px);
+    }
+    /* もよう1しゅうぶん(144px)を 2.4秒(=60px/s)で うごかすと いろが かわらず ループする */
+    .belt-lane.dir-left::before  { animation: surfL 2.4s linear infinite; }
+    .belt-lane.dir-right::before { animation: surfR 2.4s linear infinite; }
+    @keyframes surfL { from { transform: translateX(0); }    to { transform: translateX(-144px); } }
+    @keyframes surfR { from { transform: translateX(0); }    to { transform: translateX(144px); } }
+
+    /* したの あいたところ＝おだい（テーマ） */
+    .belt-blank {
+      flex: 1; display: flex; align-items: center; justify-content: center;
+      padding: 16px;
+    }
+    .theme-card {
+      background: white; border-radius: 22px; padding: 16px 22px;
+      box-shadow: 0 6px 18px rgba(0,0,0,0.12);
+      border: 4px solid #ffd84d;
+      display: flex; flex-direction: column; align-items: center; gap: 10px;
+      max-width: 90%; text-align: center;
+      animation: themePop 0.4s cubic-bezier(0.175,0.885,0.32,1.275);
+    }
+    @keyframes themePop { from{transform:scale(0.8);opacity:0} to{transform:scale(1);opacity:1} }
+    .theme-top { display: flex; align-items: center; gap: 10px; }
+    .theme-icon { font-size: 2.4rem; line-height: 1; }
+    .theme-text { font-size: 1.25rem; font-weight: 900; color: #ff6b6b; }
+    .theme-limit {
+      background: linear-gradient(135deg, #ffd84d, #ffb13b);
+      color: #7a4a00; font-weight: 900; font-size: 1rem;
+      padding: 5px 16px; border-radius: 20px;
+      box-shadow: 0 2px 5px rgba(0,0,0,0.12);
+    }
+    .theme-refresh {
+      background: #f0f7ff; border: 2px solid #b9d6ff; color: #4a7bc8;
+      border-radius: 20px; padding: 6px 16px; font-size: 0.9rem; font-weight: 700;
+      cursor: pointer;
+    }
+    .theme-refresh:hover { background: #4a7bc8; color: white; }
+
+    /* やさしいおしらせ（トースト） */
+    .toast {
+      position: fixed; top: 72px; left: 50%;
+      transform: translateX(-50%) translateY(-24px);
+      background: white; border: 4px solid var(--accent); border-radius: 18px;
+      padding: 14px 22px; box-shadow: 0 8px 24px rgba(0,0,0,0.22);
+      font-weight: 900; color: #e8820e; font-size: 1.05rem; text-align: center;
+      z-index: 400; opacity: 0; pointer-events: none;
+      transition: opacity 0.3s, transform 0.3s;
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    .belt-track {
+      position: relative; z-index: 1; height: 100%;
+      display: flex; align-items: center; width: max-content;
+      will-change: transform;
+    }
+    /* CSS アニメーションで等速に流す（タブが非アクティブでも止まらない） */
+    .belt-track.left  { animation: beltLeft  var(--dur, 30s) linear infinite; }
+    .belt-track.right { animation: beltRight var(--dur, 30s) linear infinite; }
+    @keyframes beltLeft  { from { transform: translateX(0); }      to { transform: translateX(-50%); } }
+    @keyframes beltRight { from { transform: translateX(-50%); }    to { transform: translateX(0); } }
+    .belt-item {
+      flex: 0 0 auto; margin-right: 24px;
+      display: flex; flex-direction: column; align-items: center; gap: 3px;
+      cursor: pointer; -webkit-tap-highlight-color: transparent;
+    }
+    .belt-item.belt-rare { position: relative; z-index: 5; }
+    .belt-plate {
+      width: 86px; height: 86px; border-radius: 50%;
+      background: radial-gradient(circle at 50% 38%, #ffffff, #eef0f5 72%, #dde0e8);
+      border: 3px solid #ffffff;
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 5px 9px rgba(0,0,0,0.22), inset 0 -4px 8px rgba(0,0,0,0.08);
+    }
+    .belt-plate .emoji { font-size: 2.5rem; line-height: 1; }
+    .belt-label {
+      background: white; border-radius: 12px; padding: 2px 9px;
+      box-shadow: 0 2px 5px rgba(0,0,0,0.15); text-align: center; line-height: 1.2;
+    }
+    .belt-label .name  { font-size: 0.72rem; font-weight: 700; color: #444; white-space: nowrap; }
+    .belt-label .price { font-size: 0.82rem; font-weight: 900; color: var(--primary); }
+    @keyframes bounce { 0%,100%{transform:scale(1)} 50%{transform:scale(1.22)} }
+    .belt-plate.bounce { animation: bounce 0.28s; }
+
+    /* RARE ITEM (キラキラ レア商品：ベルトの中をふつうに流れる) */
+    .rare-plate {
+      width: 90px; height: 90px; border-radius: 50%; position: relative;
+      background: radial-gradient(circle at 50% 35%, #fffceb, #ffe680 65%, #ffc636);
+      border: 3px solid #fff3b0;
+      display: flex; align-items: center; justify-content: center;
+      animation: rareGlow 0.9s ease-in-out infinite alternate;
+    }
+    @keyframes rareGlow {
+      from { box-shadow: 0 0 14px 4px rgba(255,200,40,0.55), 0 5px 10px rgba(0,0,0,0.25); }
+      to   { box-shadow: 0 0 30px 12px rgba(255,210,70,0.95), 0 5px 10px rgba(0,0,0,0.25); }
+    }
+    .rare-plate .emoji { font-size: 2.7rem; line-height: 1; }
+    .rare-label {
+      background: #fffbe6; border: 2px solid #ffd84d; border-radius: 12px;
+      padding: 2px 9px; box-shadow: 0 2px 5px rgba(0,0,0,0.18);
+      text-align: center; line-height: 1.2;
+    }
+    .rare-label .name  { font-size: 0.74rem; font-weight: 800; color: #b8860b; white-space: nowrap; }
+    .rare-label .price { font-size: 0.84rem; font-weight: 900; color: #e8a000; }
+    .sparkle {
+      position: absolute; font-size: 1rem; pointer-events: none;
+      animation: twinkle 0.8s ease-in-out infinite;
+    }
+    .sparkle.s1 { top: -6px; left: -8px;  animation-delay: 0s; }
+    .sparkle.s2 { top: 2px;  right: -10px; animation-delay: 0.25s; }
+    .sparkle.s3 { bottom: -4px; left: 4px; animation-delay: 0.5s; }
+    .sparkle.s4 { bottom: 6px; right: 0;   animation-delay: 0.65s; }
+    @keyframes twinkle {
+      0%,100% { opacity: 0.2; transform: scale(0.6) rotate(0deg); }
+      50%     { opacity: 1;   transform: scale(1.2) rotate(20deg); }
+    }
+
+    /* CART */
+    .cart-area {
+      background: white; border-top: 3px solid #e0e0e0;
+      max-height: 42vh; display: flex; flex-direction: column;
+    }
+    .cart-header {
+      padding: 7px 14px; display: flex; justify-content: space-between; align-items: center;
+      border-bottom: 2px solid #f0f0f0;
+    }
+    .cart-header span { font-size: 1rem; font-weight: 700; color: #666; }
+    .cart-header button {
+      background: #f5f5f5; border: 2px solid #ddd; border-radius: 8px;
+      padding: 4px 10px; font-size: 0.82rem; cursor: pointer; color: #888;
+    }
+    .cart-header button:hover { background: #ffe0e0; color: var(--primary); border-color: var(--primary); }
+    .cart-items { flex: 1; overflow-y: auto; padding: 6px 10px; }
+    .cart-item {
+      display: flex; align-items: center; gap: 8px;
+      padding: 6px 4px; border-bottom: 1px solid #f5f5f5;
+      animation: slideIn 0.2s ease;
+    }
+    @keyframes slideIn { from{opacity:0;transform:translateX(-10px)} to{opacity:1;transform:translateX(0)} }
+    .ci-emoji { font-size: 1.4rem; }
+    .ci-name  { flex: 1; font-size: 0.88rem; font-weight: 600; }
+    .ci-qty   { display: flex; align-items: center; gap: 4px; }
+    .ci-qty button {
+      width: 26px; height: 26px; border-radius: 50%;
+      border: 2px solid #ddd; background: white;
+      font-size: 1rem; cursor: pointer; font-weight: 700;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .ci-qty button:hover { background: var(--accent); }
+    .ci-qty .qty-num { font-weight: 700; min-width: 22px; text-align: center; font-size: 0.95rem; }
+    .ci-subtotal { font-size: 0.88rem; font-weight: 700; color: var(--primary); min-width: 60px; text-align: right; }
+    .cart-empty { text-align: center; padding: 16px; color: #bbb; font-size: 0.95rem; }
+
+    /* TOTAL BAR */
+    .total-bar {
+      padding: 10px 14px; background: linear-gradient(90deg, var(--secondary), #3AB5AC);
+      color: white; display: flex; align-items: center; justify-content: space-between;
+      transition: background 0.25s;
+    }
+    .total-bar.over { background: linear-gradient(90deg, #ff8a8a, #ff6b6b); }
+    .total-label { font-size: 1.1rem; font-weight: 700; }
+    .total-amount {
+      font-size: 2.5rem; font-weight: 900; line-height: 1;
+      background: rgba(255,255,255,0.96); color: #1f9c92;
+      padding: 6px 20px; border-radius: 16px;
+      box-shadow: 0 3px 10px rgba(0,0,0,0.2), inset 0 -2px 0 rgba(0,0,0,0.06);
+      letter-spacing: 0.5px; white-space: nowrap;
+    }
+    .total-bar.over .total-amount { color: #e23b3b; }
+    .pay-btn {
+      background: var(--accent); color: #333; border: none; border-radius: 50px;
+      padding: 10px 22px; font-size: 1.1rem; font-weight: 900; cursor: pointer;
+      box-shadow: 0 3px 10px rgba(0,0,0,0.2); transition: transform 0.1s;
+    }
+    .pay-btn:hover { transform: scale(1.04); }
+    .pay-btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
+
+    /* MODAL */
+    .modal-overlay {
+      display: none; position: fixed; inset: 0;
+      background: rgba(0,0,0,0.55); z-index: 200;
+      align-items: center; justify-content: center; padding: 12px;
+    }
+    .modal-overlay.open { display: flex; }
+    .modal {
+      background: white; border-radius: 24px; width: 100%; max-width: 440px;
+      padding: 20px; box-shadow: 0 12px 40px rgba(0,0,0,0.3);
+      animation: modalIn 0.25s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+      max-height: 92vh; overflow-y: auto;
+    }
+    @keyframes modalIn { from{transform:scale(0.7);opacity:0} to{transform:scale(1);opacity:1} }
+    .modal h2 { font-size: 1.4rem; margin-bottom: 14px; text-align: center; }
+
+    /* PAYMENT MODAL */
+    .pay-summary {
+      background: #f8f8f8; border-radius: 14px; padding: 12px 14px;
+      margin-bottom: 14px;
+    }
+    .pay-row {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 4px 0;
+    }
+    .pay-row .p-label { font-size: 0.9rem; color: #888; font-weight: 600; }
+    .pay-row .p-val   { font-size: 1.4rem; font-weight: 900; color: #333; }
+    .pay-row .p-val.big { font-size: 2rem; color: var(--primary); }
+    .pay-row .p-val.ok  { color: var(--green); }
+    .pay-row.divider { border-top: 1px solid #e8e8e8; margin-top: 4px; padding-top: 8px; }
+    .pay-hint {
+      text-align: center; font-size: 0.9rem; font-weight: 700;
+      padding: 6px 0 2px; color: var(--secondary);
+    }
+    .pay-hint.warn { color: var(--primary); }
+
+    /* CURRENCY PICKER */
+    .currency-section { margin-bottom: 12px; }
+    .currency-section-label {
+      font-size: 0.88rem; font-weight: 700; color: #888;
+      text-align: center; margin-bottom: 8px;
+    }
+    .currency-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 7px;
+    }
+    .currency-btn {
+      border: none; cursor: pointer; display: flex;
+      flex-direction: column; align-items: center; justify-content: center;
+      transition: transform 0.1s, box-shadow 0.1s;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .currency-btn:hover  { transform: scale(1.06); }
+    .currency-btn:active { transform: scale(0.93); }
+
+    /* BILL styles */
+    .currency-btn.bill {
+      border-radius: 8px;
+      padding: 10px 6px;
+      min-height: 62px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.18);
+      position: relative; overflow: hidden;
+    }
+    .currency-btn.bill::before {
+      content: '';
+      position: absolute; inset: 0;
+      background: repeating-linear-gradient(
+        45deg, rgba(255,255,255,0.08) 0px, rgba(255,255,255,0.08) 2px,
+        transparent 2px, transparent 8px
+      );
+    }
+    .bill-10000 { background: linear-gradient(135deg, #5a8a5a, #3d6b3d); }
+    .bill-5000  { background: linear-gradient(135deg, #7b5ea7, #5a3d8a); }
+    .bill-1000  { background: linear-gradient(135deg, #3a7bc8, #2a5a9a); }
+    .currency-btn.bill .c-label {
+      color: white; font-size: 1.45rem; font-weight: 900; z-index: 1;
+      text-shadow: 0 1px 2px rgba(0,0,0,0.35);
+    }
+    .currency-btn.bill .c-sub {
+      color: rgba(255,255,255,0.85); font-size: 0.8rem; font-weight: 700; z-index: 1;
+    }
+
+    /* COIN styles */
+    .currency-btn.coin {
+      border-radius: 50%;
+      width: 84px; height: 84px;
+      margin: 0 auto;
+      position: relative;
+      box-shadow: 0 3px 8px rgba(0,0,0,0.25), inset 0 1px 0 rgba(255,255,255,0.4);
+    }
+    .coin-500 { background: radial-gradient(circle at 35% 35%, #e8d080, #c8a030, #9a7020); }
+    .coin-100 { background: radial-gradient(circle at 35% 35%, #e0e0e0, #b8b8b8, #888); }
+    .coin-50  { background: radial-gradient(circle at 35% 35%, #d8d8d8, #aaaaaa, #777); }
+    .coin-10  { background: radial-gradient(circle at 35% 35%, #e8a860, #c87030, #8a4018); }
+    .coin-5   { background: radial-gradient(circle at 35% 35%, #e0c060, #c0a020, #907010); }
+    .coin-1   { background: radial-gradient(circle at 35% 35%, #e8e8e8, #c0c0c0, #909090); }
+    .currency-btn.coin .c-label {
+      font-size: 1.5rem; font-weight: 900;
+      color: rgba(255,255,255,0.98);
+      text-shadow: 0 1px 3px rgba(0,0,0,0.55);
+      position: relative; z-index: 1;
+    }
+    .currency-btn.coin .c-sub {
+      font-size: 0.72rem; font-weight: 700;
+      color: rgba(255,255,255,0.85);
+      text-shadow: 0 1px 2px rgba(0,0,0,0.45);
+      position: relative; z-index: 1;
+    }
+    /* coin hole for 50 and 5 */
+    .coin-50::after, .coin-5::after {
+      content: '';
+      position: absolute;
+      top: 50%; left: 50%;
+      transform: translate(-50%, -50%);
+      width: 22%; height: 22%;
+      background: rgba(0,0,0,0.4);
+      border-radius: 50%;
+      z-index: 0;
+    }
+
+    /* ADDED MONEY LIST */
+    .added-money-section { margin-bottom: 12px; }
+    .added-header {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 6px;
+    }
+    .added-header span { font-size: 0.88rem; font-weight: 700; color: #888; }
+    .added-header button {
+      background: #fff0f0; border: 1px solid #ffcccc;
+      border-radius: 8px; color: var(--primary);
+      padding: 3px 10px; font-size: 0.8rem; cursor: pointer;
+    }
+    .added-header button:hover { background: var(--primary); color: white; }
+    .added-money-list {
+      display: flex; flex-wrap: wrap; gap: 5px;
+      min-height: 36px; padding: 6px 8px;
+      background: #f8f8f8; border-radius: 10px;
+    }
+    .added-chip {
+      background: white; border: 2px solid #e0e0e0;
+      border-radius: 20px; padding: 4px 10px;
+      font-size: 0.82rem; font-weight: 700; color: #555;
+      display: flex; align-items: center; gap: 4px;
+      cursor: pointer; transition: background 0.1s;
+    }
+    .added-chip:hover { background: #ffe0e0; border-color: var(--primary); color: var(--primary); }
+    .added-chip .chip-del { font-size: 0.75rem; opacity: 0.6; }
+    .added-empty { color: #ccc; font-size: 0.85rem; align-self: center; }
+
+    .pay-action-btns { display: flex; gap: 10px; margin-top: 4px; }
+    .btn-cancel {
+      flex: 1; padding: 12px; border: 2px solid #ddd; border-radius: 12px;
+      background: white; font-size: 1rem; font-weight: 700; cursor: pointer; color: #888;
+    }
+    .btn-confirm {
+      flex: 2; padding: 12px; border: none; border-radius: 12px;
+      background: var(--green); color: white; font-size: 1.1rem; font-weight: 900;
+      cursor: pointer; box-shadow: 0 3px 10px rgba(0,0,0,0.15); transition: opacity 0.2s;
+    }
+    .btn-confirm:disabled { opacity: 0.35; cursor: not-allowed; }
+
+    /* RESULT MODAL */
+    .result-icon { font-size: 5rem; text-align: center; animation: pop 0.4s cubic-bezier(0.175,0.885,0.32,1.275); }
+    @keyframes pop { from{transform:scale(0)} to{transform:scale(1)} }
+    .result-rows { margin: 14px 0; background: #f8f8f8; border-radius: 14px; padding: 14px; }
+    .result-row { display: flex; justify-content: space-between; padding: 5px 0; font-size: 1rem; }
+    .result-row .r-label { color: #888; }
+    .result-row .r-value { font-weight: 700; }
+    .result-row.highlight .r-label { color: var(--secondary); font-weight: 700; font-size: 1.1rem; }
+    .result-row.highlight .r-value { color: var(--secondary); font-size: 1.4rem; font-weight: 900; }
+    #result-modal .btn-confirm { width: 100%; padding: 14px; font-size: 1.1rem; }
+
+    /* SETTINGS */
+    .settings-product-list { margin-bottom: 14px; }
+    .settings-item {
+      display: flex; align-items: center; gap: 8px;
+      padding: 8px 4px; border-bottom: 1px solid #f0f0f0;
+    }
+    .si-emoji { font-size: 1.4rem; min-width: 30px; }
+    .si-info  { flex: 1; }
+    .si-name  { font-weight: 700; font-size: 0.9rem; }
+    .si-price { font-size: 0.82rem; color: var(--primary); }
+    .si-del {
+      background: #fff0f0; border: 2px solid #ffcccc; border-radius: 8px;
+      color: var(--primary); cursor: pointer; padding: 3px 8px; font-size: 0.8rem;
+    }
+    .si-del:hover { background: var(--primary); color: white; }
+    .add-product-form {
+      background: #f8f8f8; border-radius: 14px; padding: 12px;
+      display: flex; flex-direction: column; gap: 9px;
+    }
+    .add-product-form h3 { font-size: 0.95rem; color: #555; }
+    .add-product-form input {
+      padding: 9px 12px; border: 2px solid #ddd; border-radius: 10px;
+      font-size: 1rem; width: 100%;
+    }
+    .add-product-form input:focus { outline: none; border-color: var(--secondary); }
+    .emoji-picker { display: flex; flex-wrap: wrap; gap: 5px; }
+    .emoji-picker span {
+      font-size: 1.5rem; cursor: pointer; padding: 3px; border-radius: 8px;
+      border: 2px solid transparent;
+    }
+    .emoji-picker span:hover { background: #f0f0f0; }
+    .emoji-picker span.selected { border-color: var(--secondary); background: #e0fafa; }
+    .btn-add {
+      background: var(--secondary); color: white; border: none; border-radius: 12px;
+      padding: 11px; font-size: 1rem; font-weight: 700; cursor: pointer;
+    }
+    .settings-close {
+      width: 100%; margin-top: 8px; padding: 11px; border-radius: 12px;
+      border: 2px solid #ddd; background: white;
+      font-size: 1rem; font-weight: 700; cursor: pointer; color: #888;
+    }
+
+    /* CONFETTI */
+    #confetti-canvas { position: fixed; inset: 0; pointer-events: none; z-index: 300; }
+
+    /* SHAKE */
+    @keyframes shake {
+      0%,100%{transform:translateX(0)} 20%,60%{transform:translateX(-8px)} 40%,80%{transform:translateX(8px)}
+    }
+    .shake { animation: shake 0.4s; }
+
+    .sound-toggle { font-size: 1.2rem; background: none !important; border: none !important; padding: 4px !important; cursor: pointer; }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>🛒 こどもレジ</h1>
+  <div class="hbtns">
+    <button class="sound-toggle" id="soundBtn">🔊</button>
+    <button id="settingsBtn">⚙️ せってい</button>
+  </div>
+</header>
+
+<div class="app">
+  <div class="product-area" id="productArea">
+    <div id="beltContainer" style="display:contents"></div>
+    <div class="belt-blank" id="themeArea"></div>
+  </div>
+  <div class="cart-area">
+    <div class="cart-header">
+      <span>🛍️ カート</span>
+      <button id="clearCartBtn">ぜんぶけす</button>
+    </div>
+    <div class="cart-items" id="cartItems">
+      <div class="cart-empty">商品をえらんでね！</div>
+    </div>
+    <div class="total-bar" id="totalBar">
+      <span class="total-label">ごうけい</span>
+      <span class="total-amount" id="totalAmount">0えん</span>
+      <button class="pay-btn" id="payBtn" disabled>💳 おかいけい</button>
+    </div>
+  </div>
+</div>
+
+<!-- Payment Modal -->
+<div class="modal-overlay" id="pay-modal">
+  <div class="modal">
+    <h2>💴 おかいけい</h2>
+    <div class="pay-summary">
+      <div class="pay-row">
+        <span class="p-label">ごうけい</span>
+        <span class="p-val big" id="payTotal">0えん</span>
+      </div>
+      <div class="pay-row divider">
+        <span class="p-label">いれたおかね</span>
+        <span class="p-val" id="payPaid">0えん</span>
+      </div>
+      <div class="pay-hint" id="payHint">おかねをえらんでね</div>
+    </div>
+
+    <div class="currency-section">
+      <div class="currency-section-label">おかねをえらんでね 👇</div>
+      <div class="currency-grid" id="currencyGrid"></div>
+    </div>
+
+    <div class="added-money-section">
+      <div class="added-header">
+        <span>いれたもの</span>
+        <button id="clearMoneyBtn">ぜんぶとりけし</button>
+      </div>
+      <div class="added-money-list" id="addedMoneyList">
+        <span class="added-empty">まだなにもいれていないよ</span>
+      </div>
+    </div>
+
+    <div class="pay-action-btns">
+      <button class="btn-cancel" id="payCancelBtn">もどる</button>
+      <button class="btn-confirm" id="payConfirmBtn" disabled>けいさんする！</button>
+    </div>
+  </div>
+</div>
+
+<!-- Result Modal -->
+<div class="modal-overlay" id="result-modal">
+  <div class="modal">
+    <div class="result-icon" id="resultIcon">🎉</div>
+    <h2 id="resultTitle" style="margin-top:8px">かえたよ！</h2>
+    <div class="result-rows">
+      <div class="result-row">
+        <span class="r-label">ごうけい</span>
+        <span class="r-value" id="res-total"></span>
+      </div>
+      <div class="result-row">
+        <span class="r-label">わたしたおかね</span>
+        <span class="r-value" id="res-paid"></span>
+      </div>
+      <div class="result-row highlight">
+        <span class="r-label">おつり</span>
+        <span class="r-value" id="res-change"></span>
+      </div>
+    </div>
+    <button class="btn-confirm" id="resultCloseBtn">つぎへ 👍</button>
+  </div>
+</div>
+
+<!-- Settings Modal -->
+<div class="modal-overlay" id="settings-modal">
+  <div class="modal">
+    <h2 style="color:var(--primary)">⚙️ せってい</h2>
+    <div class="settings-product-list" id="settingsProductList"></div>
+    <div class="add-product-form">
+      <h3>➕ しょうひんをついか</h3>
+      <div>
+        <div style="font-size:0.85rem;margin-bottom:5px;color:#666">えもじをえらぶ</div>
+        <div class="emoji-picker" id="emojiPicker"></div>
+      </div>
+      <input type="text" id="newName" placeholder="しょうひん名（例：りんご）" maxlength="10">
+      <input type="number" id="newPrice" placeholder="ねだん（円）" min="1" max="99999">
+      <button class="btn-add" id="addProductBtn">ついか！</button>
+    </div>
+    <button class="settings-close" id="settingsCloseBtn">とじる</button>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+<canvas id="confetti-canvas"></canvas>
+
+<script>
+// ===== PRODUCT TEMPLATES (random price each load) =====
+const TEMPLATES = [
+  // 果物
+  {e:'🍎',n:'りんご',       r:[80,200]},
+  {e:'🍊',n:'みかん',       r:[50,120]},
+  {e:'🍋',n:'レモン',       r:[60,140]},
+  {e:'🍇',n:'ぶどう',       r:[150,400]},
+  {e:'🍓',n:'いちご',       r:[180,450]},
+  {e:'🍑',n:'もも',         r:[150,350]},
+  {e:'🍒',n:'さくらんぼ',   r:[100,300]},
+  {e:'🍌',n:'バナナ',       r:[70,180]},
+  {e:'🍉',n:'すいか',       r:[300,800]},
+  {e:'🍈',n:'めろん',       r:[400,1000]},
+  // 野菜
+  {e:'🥕',n:'にんじん',     r:[50,120]},
+  {e:'🥦',n:'ブロッコリー', r:[100,250]},
+  {e:'🥔',n:'じゃがいも',   r:[60,150]},
+  {e:'🌽',n:'とうもろこし', r:[80,200]},
+  {e:'🍅',n:'トマト',       r:[80,200]},
+  {e:'🥑',n:'アボカド',     r:[100,250]},
+  // パン・おかし
+  {e:'🍞',n:'しょくパン',   r:[100,250]},
+  {e:'🥐',n:'クロワッサン', r:[120,280]},
+  {e:'🧁',n:'カップケーキ', r:[150,350]},
+  {e:'🍰',n:'ケーキ',       r:[200,500]},
+  {e:'🍮',n:'プリン',       r:[100,250]},
+  {e:'🍦',n:'ソフトクリーム',r:[150,350]},
+  {e:'🍫',n:'チョコレート', r:[100,300]},
+  {e:'🍭',n:'あめ',         r:[20,80]},
+  {e:'🍪',n:'クッキー',     r:[80,200]},
+  {e:'🍩',n:'ドーナツ',     r:[100,250]},
+  {e:'🍡',n:'だんご',       r:[80,180]},
+  {e:'🧇',n:'ワッフル',     r:[150,350]},
+  // 飲み物
+  {e:'🧃',n:'ジュース',     r:[80,200]},
+  {e:'🥛',n:'ぎゅうにゅう', r:[80,180]},
+  {e:'🍵',n:'おちゃ',       r:[80,200]},
+  {e:'🥤',n:'コーラ',       r:[100,250]},
+  {e:'💧',n:'おみず',       r:[50,150]},
+  {e:'☕',n:'コーヒー',     r:[150,350]},
+  // 文房具
+  {e:'✏️',n:'えんぴつ',     r:[30,100]},
+  {e:'📓',n:'ノート',       r:[80,200]},
+  {e:'📚',n:'ほん',         r:[300,800]},
+  {e:'🖍️',n:'クレヨン',     r:[200,500]},
+  {e:'✂️',n:'はさみ',       r:[150,400]},
+  // おもちゃ・その他
+  {e:'⚽',n:'ボール',       r:[300,800]},
+  {e:'🎮',n:'ゲーム',       r:[500,1000]},
+  {e:'🪀',n:'ヨーヨー',     r:[100,300]},
+  {e:'🧸',n:'ぬいぐるみ',   r:[300,800]},
+  {e:'🎸',n:'ギター',       r:[500,1000]},
+  // 果物（おかわり）
+  {e:'🥝',n:'キウイ',       r:[80,200]},
+  {e:'🍍',n:'パイナップル', r:[200,500]},
+  {e:'🥭',n:'マンゴー',     r:[200,500]},
+  {e:'🥥',n:'ココナッツ',   r:[150,350]},
+  {e:'🫐',n:'ブルーベリー', r:[150,400]},
+  // 野菜（おかわり）
+  {e:'🍆',n:'なす',         r:[60,150]},
+  {e:'🥒',n:'きゅうり',     r:[50,120]},
+  {e:'🌶️',n:'とうがらし',   r:[60,150]},
+  {e:'🧅',n:'たまねぎ',     r:[50,120]},
+  {e:'🧄',n:'にんにく',     r:[60,150]},
+  {e:'🍄',n:'きのこ',       r:[80,200]},
+  {e:'🥬',n:'やさい',       r:[80,200]},
+  {e:'🫛',n:'えだまめ',     r:[100,250]},
+  // ごはん・おかず
+  {e:'🍙',n:'おにぎり',     r:[100,250]},
+  {e:'🍚',n:'ごはん',       r:[100,250]},
+  {e:'🍜',n:'ラーメン',     r:[300,700]},
+  {e:'🍛',n:'カレー',       r:[400,800]},
+  {e:'🍝',n:'パスタ',       r:[400,800]},
+  {e:'🍕',n:'ピザ',         r:[500,1000]},
+  {e:'🍔',n:'ハンバーガー', r:[300,700]},
+  {e:'🌭',n:'ホットドッグ', r:[200,500]},
+  {e:'🍟',n:'ポテト',       r:[150,400]},
+  {e:'🍣',n:'おすし',       r:[300,800]},
+  {e:'🍤',n:'えびフライ',   r:[200,500]},
+  {e:'🥟',n:'ぎょうざ',     r:[200,500]},
+  {e:'🍳',n:'たまごやき',   r:[100,300]},
+  {e:'🥩',n:'おにく',       r:[400,1000]},
+  {e:'🍗',n:'からあげ',     r:[200,500]},
+  // パン・おかし（おかわり）
+  {e:'🥨',n:'プレッツェル', r:[100,300]},
+  {e:'🥞',n:'パンケーキ',   r:[200,500]},
+  {e:'🍬',n:'キャンディ',   r:[20,80]},
+  {e:'🍯',n:'はちみつ',     r:[200,500]},
+  {e:'🍿',n:'ポップコーン', r:[100,300]},
+  // 飲み物（おかわり）
+  {e:'🧋',n:'タピオカ',     r:[300,600]},
+  {e:'🍶',n:'あまざけ',     r:[150,350]},
+  // 文房具・おもちゃ（おかわり = 下のレーン）
+  {e:'🖊️',n:'ボールペン',   r:[80,200]},
+  {e:'📏',n:'ものさし',     r:[80,200]},
+  {e:'🎨',n:'えのぐ',       r:[200,500]},
+  {e:'🖌️',n:'ふで',         r:[100,300]},
+  {e:'🎒',n:'ランドセル',   r:[800,1000]},
+  {e:'🧩',n:'パズル',       r:[200,600]},
+  {e:'🪁',n:'たこ',         r:[200,500]},
+  {e:'🛹',n:'スケボー',     r:[500,1000]},
+  {e:'🚲',n:'じてんしゃ',   r:[800,1000]},
+  {e:'🎺',n:'トランペット', r:[500,1000]},
+  {e:'🥁',n:'ドラム',       r:[500,1000]},
+  {e:'🎲',n:'サイコロ',     r:[80,200]},
+  {e:'🧶',n:'けいと',       r:[100,300]},
+  {e:'🌂',n:'かさ',         r:[300,700]},
+  // ごはん・おかず（さらに）
+  {e:'🥪',n:'サンドイッチ', r:[200,500]},
+  {e:'🌮',n:'タコス',       r:[200,500]},
+  {e:'🌯',n:'ブリトー',     r:[200,500]},
+  {e:'🥙',n:'ケバブ',       r:[300,600]},
+  {e:'🍲',n:'なべ',         r:[400,800]},
+  {e:'🥘',n:'パエリア',     r:[400,900]},
+  {e:'🍢',n:'おでん',       r:[200,500]},
+  {e:'🍘',n:'せんべい',     r:[80,200]},
+  {e:'🍥',n:'なると',       r:[80,200]},
+  {e:'🥮',n:'げっぺい',     r:[150,350]},
+  {e:'🍧',n:'かきごおり',   r:[150,350]},
+  {e:'🥧',n:'パイ',         r:[200,500]},
+  {e:'🍨',n:'アイス',       r:[150,350]},
+  {e:'🫑',n:'ピーマン',     r:[60,150]},
+  {e:'🍠',n:'やきいも',     r:[100,300]},
+  {e:'🌰',n:'くり',         r:[100,300]},
+  {e:'🥯',n:'ベーグル',     r:[120,300]},
+  {e:'🥖',n:'フランスパン', r:[150,400]},
+  {e:'🧀',n:'チーズ',       r:[200,500]},
+  {e:'🥚',n:'たまご',       r:[80,200]},
+  {e:'🥓',n:'ベーコン',     r:[150,400]},
+  {e:'🍐',n:'なし',         r:[100,250]},
+  {e:'🍼',n:'ミルク',       r:[100,250]},
+  {e:'🥜',n:'ピーナッツ',   r:[100,250]},
+  // おもちゃ・どうぐ（さらに = 下のレーン）
+  {e:'🎈',n:'ふうせん',     r:[100,300]},
+  {e:'🎀',n:'リボン',       r:[80,200]},
+  {e:'👒',n:'ぼうし',       r:[300,800]},
+  {e:'👟',n:'くつ',         r:[500,1000]},
+  {e:'🧦',n:'くつした',     r:[100,300]},
+  {e:'🧤',n:'てぶくろ',     r:[200,500]},
+  {e:'🧣',n:'マフラー',     r:[300,700]},
+  {e:'📷',n:'カメラ',       r:[800,1000]},
+  {e:'⌚',n:'とけい',       r:[500,1000]},
+  {e:'🔦',n:'かいちゅうでんとう', r:[200,500]},
+  {e:'🧲',n:'じしゃく',     r:[100,300]},
+  {e:'🔭',n:'ぼうえんきょう', r:[600,1000]},
+  {e:'🃏',n:'トランプ',     r:[100,300]},
+  {e:'🎻',n:'バイオリン',   r:[800,1000]},
+  {e:'🏀',n:'バスケットボール', r:[400,900]},
+  {e:'🎾',n:'テニスボール', r:[100,300]},
+  {e:'🏓',n:'たっきゅう',   r:[200,500]},
+  {e:'🏸',n:'バドミントン', r:[200,600]},
+  {e:'🥏',n:'フリスビー',   r:[100,300]},
+  {e:'🎣',n:'つりざお',     r:[400,900]},
+  {e:'🚂',n:'きしゃ',       r:[300,800]},
+  {e:'✈️',n:'ひこうき',     r:[500,1000]},
+];
+
+const EMOJIS = ['🍎','🍊','🍋','🍇','🍓','🍑','🍒','🥕','🥦','🥐','🍞','🧁','🍪','🍫','🍭','🧃','🥤','🍦','🍩','🎮','📚','✏️','🎒','⚽','🎀','🪀','🎸','🌸','🐶','🐱'];
+
+const CURRENCIES = [
+  { value: 10000, label: '10000円', sub: '一万円札', type: 'bill', cls: 'bill-10000' },
+  { value: 5000,  label: '5000円',  sub: '五千円札', type: 'bill', cls: 'bill-5000'  },
+  { value: 1000,  label: '1000円',  sub: '千円札',   type: 'bill', cls: 'bill-1000'  },
+  { value: 500,   label: '500',     sub: '五百円',   type: 'coin', cls: 'coin-500'   },
+  { value: 100,   label: '100',     sub: '百円',     type: 'coin', cls: 'coin-100'   },
+  { value: 50,    label: '50',      sub: '五十円',   type: 'coin', cls: 'coin-50'    },
+  { value: 10,    label: '10',      sub: '十円',     type: 'coin', cls: 'coin-10'    },
+  { value: 5,     label: '5',       sub: '五円',     type: 'coin', cls: 'coin-5'     },
+  { value: 1,     label: '1',       sub: '一円',     type: 'coin', cls: 'coin-1'     },
+];
+
+// ===== STATE =====
+function randomPrice(min, max) {
+  const raw = Math.floor(Math.random() * (max - min + 1)) + min;
+  if (raw >= 100) return Math.round(raw / 10) * 10;
+  return Math.round(raw / 5) * 5;
+}
+
+// 金額のひょうじ：すうじのあとに「えん」をつける（例：100えん）
+function yen(n) { return Number(n).toLocaleString() + 'えん'; }
+
+// 食べ物じゃないもの（下のレーンに流れる）
+const NONFOOD = new Set([
+  'えんぴつ','ノート','ほん','クレヨン','はさみ','ボール','ゲーム','ヨーヨー','ぬいぐるみ','ギター',
+  'ボールペン','ものさし','えのぐ','ふで','ランドセル','パズル','たこ','スケボー','じてんしゃ',
+  'トランペット','ドラム','サイコロ','けいと','かさ',
+  'ふうせん','リボン','ぼうし','くつ','くつした','てぶくろ','マフラー','カメラ','とけい',
+  'かいちゅうでんとう','じしゃく','ぼうえんきょう','トランプ','バイオリン','バスケットボール',
+  'テニスボール','たっきゅう','バドミントン','フリスビー','つりざお','きしゃ','ひこうき',
+]);
+
+function generateDefaultProducts() {
+  return TEMPLATES.map((t, i) => ({
+    id: i + 1,
+    emoji: t.e,
+    name: t.n,
+    price: randomPrice(t.r[0], t.r[1]),
+    isDefault: true,
+    food: !NONFOOD.has(t.n),
+  }));
+}
+
+// ===== レア商品（たまにキラキラ流れてくる） =====
+const RARE = [
+  // たべもの（上のレーンに流れる）
+  { id: 90001, emoji: '🍣', name: '大トロ',         price: 980,  food: true  },
+  { id: 90012, emoji: '🦞', name: 'たかいロブスター', price: 3000, food: true  },
+  { id: 90013, emoji: '🎂', name: 'ホールケーキ',   price: 2000, food: true  },
+  { id: 90014, emoji: '🍱', name: 'ごうかおべんとう', price: 1500, food: true  },
+  // たべものじゃない（下のレーンに流れる）
+  { id: 90002, emoji: '💍', name: 'ダイヤのゆびわ', price: 9800, food: false },
+  { id: 90003, emoji: '🚗', name: 'くるま',         price: 5000, food: false },
+  { id: 90004, emoji: '🛝', name: 'すべりだい',     price: 3000, food: false },
+  { id: 90005, emoji: '👑', name: 'おうかん',       price: 8000, food: false },
+  { id: 90006, emoji: '🚀', name: 'ロケット',       price: 9000, food: false },
+  { id: 90007, emoji: '🏰', name: 'おしろ',         price: 9900, food: false },
+  { id: 90008, emoji: '🦖', name: 'きょうりゅう',   price: 7000, food: false },
+  { id: 90009, emoji: '⛵', name: 'ヨット',         price: 6000, food: false },
+  { id: 90010, emoji: '🤖', name: 'ロボット',       price: 4500, food: false },
+  { id: 90011, emoji: '🎹', name: 'ピアノ',         price: 5500, food: false },
+];
+
+let defaultProducts = generateDefaultProducts();
+let customProducts = JSON.parse(localStorage.getItem('kids-custom-products') || '[]');
+let nextCustomId = 1000;
+
+function allProducts() { return [...defaultProducts, ...customProducts]; }
+
+let cart = [];
+let addedMoney = [];  // array of currency values
+let soundEnabled = true;
+let selectedEmoji = EMOJIS[0];
+
+function saveCustomProducts() {
+  localStorage.setItem('kids-custom-products', JSON.stringify(customProducts));
+}
+
+// ===== AUDIO =====
+let audioCtx = null;
+function getACtx() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  return audioCtx;
+}
+function playTone(freq, dur, type='sine', gain=0.25) {
+  if (!soundEnabled) return;
+  try {
+    const ctx = getACtx();
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.connect(g); g.connect(ctx.destination);
+    o.type = type; o.frequency.value = freq;
+    g.gain.setValueAtTime(gain, ctx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur);
+    o.start(); o.stop(ctx.currentTime + dur);
+  } catch(e) {}
+}
+function playAdd()    { playTone(660, 0.1, 'sine', 0.2); }
+function playRemove() { playTone(330, 0.1, 'sine', 0.15); }
+function playClick()  { playTone(880, 0.07, 'square', 0.1); }
+function playCoin()   { playTone(1047, 0.15, 'sine', 0.2); setTimeout(()=>playTone(1319,0.1,'sine',0.15),80); }
+function playError()  { playTone(200, 0.3, 'sawtooth', 0.2); }
+function playSuccess(){
+  if (!soundEnabled) return;
+  [523,659,784,1047].forEach((f,i)=>setTimeout(()=>playTone(f,0.22,'sine',0.22),i*100));
+}
+function playSparkle(){
+  if (!soundEnabled) return;
+  [1047,1319,1568,2093].forEach((f,i)=>setTimeout(()=>playTone(f,0.18,'sine',0.16),i*70));
+}
+function playSparkleGet(){
+  if (!soundEnabled) return;
+  [784,1047,1319,1568,2093,2637].forEach((f,i)=>setTimeout(()=>playTone(f,0.2,'triangle',0.22),i*70));
+}
+// けいさん → チャリーン！（レジの コイン音）
+function playCharin(){
+  if (!soundEnabled) return;
+  playTone(1760, 0.12, 'triangle', 0.22);
+  setTimeout(()=>playTone(2637, 0.45, 'triangle', 0.2), 90);
+  setTimeout(()=>playTone(2093, 0.4,  'sine',     0.12), 110);
+}
+// おかいけい → ピローン！（ふたつの音で やさしく）
+function playPiron(){
+  if (!soundEnabled) return;
+  playTone(988,  0.12, 'sine', 0.2);
+  setTimeout(()=>playTone(1480, 0.3, 'sine', 0.2), 100);
+}
+// つぎへ → ティロリロリン！（はずむ アルペジオ）
+function playTiroririn(){
+  if (!soundEnabled) return;
+  [1319,1760,1319,1760,2093].forEach((f,i)=>setTimeout(()=>playTone(f,0.13,'triangle',0.2),i*85));
+}
+
+// ===== RENDER PRODUCTS (回転寿司ベルト：上=たべもの / 下=それいがい) =====
+// うごきは CSS アニメーション（タブが ぜんめんでなくても とまらない）。
+// レア商品は、ベルトの「すぐ入ってくるスロット」の中身を いれかえて
+// ふつうの商品とおなじ列・おなじ等速で 順番にながす（上にかさならない）。
+const BELT_SPEED = 60;   // px/sec（ぜんぶの商品がこのはやさで等速にながれる）
+let beltLanes = [];
+
+function shuffle(arr) {
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+// スロットを ふつうの商品にする
+function fillRegular(el, p) {
+  el.className = 'belt-item';
+  el.__product = p;
+  el.innerHTML =
+    `<div class="belt-plate"><span class="emoji">${p.emoji}</span></div>
+     <div class="belt-label"><div class="name">${p.name}</div><div class="price">${yen(p.price)}</div></div>`;
+  el.onclick = () => addToCart(p.id, el.querySelector('.belt-plate'));
+}
+
+// スロットを レア商品にする（もとの商品は __product に のこす）
+function fillRare(el, rare) {
+  el.classList.add('belt-rare');
+  el.__rare = rare;
+  el.innerHTML =
+    '<span class="sparkle s1">✨</span><span class="sparkle s2">⭐</span>' +
+    '<span class="sparkle s3">✨</span><span class="sparkle s4">💫</span>' +
+    `<div class="rare-plate"><span class="emoji">${rare.emoji}</span></div>
+     <div class="rare-label"><div class="name">${rare.name}</div><div class="price">${yen(rare.price)}</div></div>`;
+  el.onclick = () => grabRare(rare, el);
+}
+
+// レアを やめて もとの商品に もどす
+function revertSlot(el) {
+  if (el.__revertTimer) { clearTimeout(el.__revertTimer); el.__revertTimer = null; }
+  el.__rare = null;
+  if (el.__product) fillRegular(el, el.__product);
+}
+
+function makeLane(cls, dir, items) {
+  const laneEl = document.createElement('div');
+  laneEl.className = `belt-lane ${cls} dir-${dir}`;
+  const track = document.createElement('div');
+  track.className = `belt-track ${dir}`;
+  // シームレスループのため 2回ぶん ならべる
+  items.concat(items).forEach(p => {
+    const el = document.createElement('div');
+    fillRegular(el, p);
+    track.appendChild(el);
+  });
+  laneEl.appendChild(track);
+  document.getElementById('beltContainer').appendChild(laneEl);
+  return { laneEl, track, cls, dir, items };
+}
+
+function renderProducts() {
+  const belt = document.getElementById('beltContainer');
+  belt.innerHTML = '';
+  beltLanes = [];
+  const products = allProducts();
+  const foodItems  = shuffle(products.filter(p => p.food));
+  const otherItems = shuffle(products.filter(p => !p.food));
+  beltLanes.push(makeLane('food',  'left',  foodItems.length ? foodItems : products));
+  beltLanes.push(makeLane('other', 'right', otherItems.length ? otherItems : products));
+  // 商品のはばを はかって、等速になるよう アニメの長さをきめる
+  beltLanes.forEach(l => {
+    const setW = l.track.scrollWidth / 2;   // 1セットぶんのはば
+    const dur  = Math.max(8, setW / BELT_SPEED);
+    l.track.style.animationDuration = dur + 's';
+  });
+}
+
+// ===== テーマ／ミッション =====
+const THEMES = [
+  // ふつうのテーマ
+  { icon:'🍛', text:'今日はかれーを つくろう！' },
+  { icon:'🧺', text:'みんなで ピクニックのごはんを かいに いこう！' },
+  { icon:'🎁', text:'ままへ あげるプレゼントを たくさん かおう！' },
+  { icon:'🎂', text:'ばーばの たんじょうびプレゼントを えらぼう！' },
+  { icon:'🍝', text:'よるごはんの ざいりょうを そろえよう！' },
+  { icon:'🐶', text:'ワンワンの おやつを かいに いこう！' },
+  { icon:'🍱', text:'あしたの おべんとうを つくろう！' },
+  { icon:'🎉', text:'パーティーの じゅんびを しよう！' },
+  { icon:'🍣', text:'おすしを たくさん たべよう！' },
+  { icon:'🍜', text:'あったかい ラーメンセットを つくろう！' },
+  { icon:'🍕', text:'みんなで ピザパーティーを しよう！' },
+  { icon:'🥗', text:'やさいを いっぱい かおう！' },
+  { icon:'🍳', text:'あさごはんの ざいりょうを かおう！' },
+  { icon:'🎃', text:'ハロウィンの おかしを あつめよう！' },
+  { icon:'🎄', text:'クリスマスの ごちそうを かおう！' },
+  { icon:'🌸', text:'おはなみの おべんとうを つくろう！' },
+  { icon:'🏫', text:'がっこうの じゅんびを しよう！' },
+  { icon:'✏️', text:'あたらしい ぶんぼうぐを かおう！' },
+  { icon:'🧸', text:'おきにいりの おもちゃを さがそう！' },
+  { icon:'🍎', text:'くだものを たくさん かおう！' },
+  { icon:'🐱', text:'ニャンニャンの ごはんを かいに いこう！' },
+  { icon:'🍰', text:'おやつの じかんの ケーキを えらぼう！' },
+  { icon:'⚾', text:'こうえんで あそぶ どうぐを かおう！' },
+  { icon:'🎨', text:'おえかきの どうぐを そろえよう！' },
+  { icon:'👶', text:'あかちゃんへの プレゼントを えらぼう！' },
+  { icon:'🚗', text:'ドライブの おやつを かおう！' },
+  { icon:'🏕️', text:'キャンプの ごはんを じゅんびしよう！' },
+  { icon:'🎏', text:'おまつりの たべものを かおう！' },
+  { icon:'🎀', text:'ままの たんじょうびプレゼントを かいに いこう！' },
+  { icon:'🎁', text:'ぱぱの たんじょうびプレゼントを かいに いこう！' },
+  { icon:'🪀', text:'こうえんに もっていく おもちゃを えらぼう！' },
+  // 金額の上限つきテーマ（出現ひかえめ）
+  { icon:'🍬', text:'おやつを かおう！',           limit:500  },
+  { icon:'🥤', text:'のみものを えらぼう！',        limit:300  },
+  { icon:'🧃', text:'おかしを かいに いこう！',      limit:1000 },
+  { icon:'🍡', text:'おこづかいで かいものしよう！',  limit:800  },
+  { icon:'🪙', text:'100えんで なにが かえるかな？',  limit:100  },
+  { icon:'🐷', text:'ちょきんばこの 600えんで かおう！', limit:600 },
+  { icon:'🎯', text:'1500えんで かいものに ちょうせん！', limit:1500 },
+];
+
+let currentTheme = null;
+
+function pickNewTheme() {
+  // 上限テーマは えらばれる重みを半分にして、出現ひんどを下げる
+  let t;
+  do {
+    const pool = [];
+    THEMES.forEach(th => {
+      const w = th.limit ? 1 : 2; // 上限テーマは ふつうの半分の重み
+      for (let i = 0; i < w; i++) pool.push(th);
+    });
+    t = pool[Math.floor(Math.random() * pool.length)];
+  } while (THEMES.length > 1 && t === currentTheme);
+  currentTheme = t;
+  renderTheme();
+}
+
+function renderTheme() {
+  const area = document.getElementById('themeArea');
+  if (!currentTheme) { area.innerHTML = ''; return; }
+  const t = currentTheme;
+  area.innerHTML = `
+    <div class="theme-card">
+      <div class="theme-top">
+        <span class="theme-icon">${t.icon}</span>
+        <span class="theme-text">${t.text}</span>
+      </div>
+      ${t.limit ? `<div class="theme-limit">💰 ${yen(t.limit)} までだよ</div>` : ''}
+      <button class="theme-refresh" onclick="playClick();pickNewTheme()">🔄 べつのテーマ</button>
+    </div>`;
+}
+
+// ===== やさしいおしらせ（トースト） =====
+let toastTimer = null;
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+}
+
+function isOverLimit(total) {
+  return !!(currentTheme && currentTheme.limit && total > currentTheme.limit);
+}
+
+// ===== レア商品を流す（ベルトの列の「これから入ってくるスロット」に わりこませる） =====
+function spawnRare() {
+  if (!beltLanes.length) return;
+  const rare = RARE[Math.floor(Math.random() * RARE.length)];
+  // たべものは上のレーン、それ以外は下のレーンへ
+  const lane = beltLanes.find(l => rare.food ? l.cls === 'food' : l.cls === 'other');
+  if (!lane || lane.rareActive) return; // すでに 1つ流れているなら なにもしない
+
+  const laneRect = lane.laneEl.getBoundingClientRect();
+  const items = Array.from(lane.track.querySelectorAll('.belt-item'));
+  let best = null, bestGap = Infinity, travel = 0;
+  items.forEach(el => {
+    if (el.__rare) return;
+    const r = el.getBoundingClientRect();
+    if (lane.dir === 'left') {
+      // 左へ流れる → 右はじから入ってくる。画面右がわの すぐそとにある スロットを えらぶ
+      const gap = r.left - laneRect.right;
+      if (gap >= -10 && gap < bestGap) { bestGap = gap; best = el; travel = r.right - laneRect.left; }
+    } else {
+      // 右へ流れる → 左はじから入ってくる
+      const gap = laneRect.left - r.right;
+      if (gap >= -10 && gap < bestGap) { bestGap = gap; best = el; travel = laneRect.right - r.left; }
+    }
+  });
+  if (!best) return;
+
+  lane.rareActive = true;
+  best.__grabbed = false;
+  best.__lane = lane;
+  fillRare(best, rare);
+  // レーンを よこぎる じかん（等速）＋すこし よゆう を もって もとにもどす
+  const dur = (Math.max(travel, laneRect.width) / BELT_SPEED) * 1000 + 1500;
+  best.__revertTimer = setTimeout(() => { revertSlot(best); lane.rareActive = false; }, dur);
+  playSparkle();
+}
+
+function grabRare(rare, el) {
+  if (el.__grabbed || !el.__rare) return;
+  if (currentTheme && currentTheme.limit && getTotal() + rare.price > currentTheme.limit) {
+    playError();
+    showToast(`🙅 ${yen(currentTheme.limit)} までだよ！これいじょうは かえないよ`);
+    return;
+  }
+  el.__grabbed = true;
+  const ex = cart.find(c => c.id === rare.id);
+  if (ex) ex.qty++;
+  else cart.push({ id: rare.id, emoji: rare.emoji, name: rare.name, price: rare.price, qty: 1 });
+  playSparkleGet();
+  launchConfetti();
+  renderCart();
+  // ベルトは満員のまま、もとの商品に もどす
+  const lane = el.__lane;
+  revertSlot(el);
+  if (lane) lane.rareActive = false;
+}
+
+function scheduleRare() {
+  const delay = 30000 + Math.random() * 10000; // 30〜40秒に1回くらい
+  setTimeout(() => { spawnRare(); scheduleRare(); }, delay);
+}
+
+// ===== CART =====
+function addToCart(id, el) {
+  const p = allProducts().find(x => x.id === id);
+  if (!p) return;
+  // 上限テーマで、これをいれるとオーバーするなら やさしくとめる
+  if (currentTheme && currentTheme.limit && getTotal() + p.price > currentTheme.limit) {
+    playError();
+    showToast(`🙅 ${yen(currentTheme.limit)} までだよ！これいじょうは かえないよ`);
+    return;
+  }
+  const ex = cart.find(c => c.id === id);
+  if (ex) ex.qty++;
+  else cart.push({ ...p, qty: 1 });
+  playAdd();
+  if (el) { el.classList.remove('bounce'); void el.offsetWidth; el.classList.add('bounce'); }
+  renderCart();
+}
+
+function changeQty(id, delta) {
+  const item = cart.find(c => c.id === id);
+  if (!item) return;
+  if (delta > 0 && currentTheme && currentTheme.limit && getTotal() + item.price > currentTheme.limit) {
+    playError();
+    showToast(`🙅 ${yen(currentTheme.limit)} までだよ！これいじょうは かえないよ`);
+    return;
+  }
+  item.qty += delta;
+  if (item.qty <= 0) cart = cart.filter(c => c.id !== id);
+  delta > 0 ? playAdd() : playRemove();
+  renderCart();
+}
+
+function getTotal() { return cart.reduce((s,c) => s + c.price * c.qty, 0); }
+
+function renderCart() {
+  const container = document.getElementById('cartItems');
+  const total = getTotal();
+  if (cart.length === 0) {
+    container.innerHTML = '<div class="cart-empty">商品をえらんでね！</div>';
+  } else {
+    container.innerHTML = cart.map(item => `
+      <div class="cart-item">
+        <span class="ci-emoji">${item.emoji}</span>
+        <span class="ci-name">${item.name}</span>
+        <div class="ci-qty">
+          <button onclick="changeQty(${item.id},-1)">－</button>
+          <span class="qty-num">${item.qty}</span>
+          <button onclick="changeQty(${item.id},+1)">＋</button>
+        </div>
+        <span class="ci-subtotal">${yen(item.price*item.qty)}</span>
+      </div>
+    `).join('');
+    container.scrollTop = container.scrollHeight;
+  }
+  document.getElementById('totalAmount').textContent = yen(total);
+  const over = isOverLimit(total);
+  document.getElementById('totalBar').classList.toggle('over', over);
+  document.getElementById('payBtn').disabled = cart.length === 0 || over;
+  document.getElementById('payBtn').textContent = over ? '🙅 へらしてね' : '💳 おかいけい';
+}
+
+document.getElementById('clearCartBtn').onclick = () => {
+  if (!cart.length) return;
+  playClick(); cart = []; renderCart();
+};
+
+// ===== PAYMENT =====
+document.getElementById('payBtn').onclick = () => {
+  if (isOverLimit(getTotal())) {
+    playError();
+    showToast(`🙅 ${yen(currentTheme.limit)} までだよ！へらしてね`);
+    return;
+  }
+  playPiron();
+  addedMoney = [];
+  document.getElementById('payTotal').textContent = yen(getTotal());
+  updatePayDisplay();
+  renderCurrencyGrid();
+  openModal('pay-modal');
+};
+
+function getPaid() { return addedMoney.reduce((s,v) => s+v, 0); }
+
+function updatePayDisplay() {
+  const total = getTotal();
+  const paid  = getPaid();
+  const diff  = paid - total;
+
+  const paidEl = document.getElementById('payPaid');
+  paidEl.textContent = yen(paid);
+  paidEl.className = 'p-val' + (paid >= total && paid > 0 ? ' ok' : '');
+
+  const hint = document.getElementById('payHint');
+  if (paid === 0) {
+    hint.textContent = 'おかねをえらんでね';
+    hint.className = 'pay-hint';
+  } else if (paid < total) {
+    hint.textContent = 'あと ' + yen(total - paid) + ' たりないよ';
+    hint.className = 'pay-hint warn';
+  } else if (diff === 0) {
+    hint.textContent = 'ぴったり！すごい！🎯';
+    hint.className = 'pay-hint';
+  } else {
+    hint.textContent = 'おつりは ' + yen(diff) + ' だよ';
+    hint.className = 'pay-hint';
+  }
+
+  document.getElementById('payConfirmBtn').disabled = (paid < total);
+
+  // render added list
+  const list = document.getElementById('addedMoneyList');
+  if (addedMoney.length === 0) {
+    list.innerHTML = '<span class="added-empty">まだなにもいれていないよ</span>';
+  } else {
+    // group by value
+    const counts = {};
+    addedMoney.forEach(v => counts[v] = (counts[v]||0) + 1);
+    list.innerHTML = Object.entries(counts)
+      .sort((a,b) => b[0]-a[0])
+      .map(([v,c]) => `
+        <div class="added-chip" onclick="removeOneMoney(${v})">
+          ${yen(v)}×${c}
+          <span class="chip-del">✕</span>
+        </div>
+      `).join('');
+  }
+}
+
+function removeOneMoney(v) {
+  const idx = addedMoney.lastIndexOf(v);
+  if (idx !== -1) { addedMoney.splice(idx, 1); playRemove(); updatePayDisplay(); }
+}
+
+document.getElementById('clearMoneyBtn').onclick = () => {
+  addedMoney = []; playClick(); updatePayDisplay();
+};
+
+function renderCurrencyGrid() {
+  const grid = document.getElementById('currencyGrid');
+  grid.innerHTML = CURRENCIES.map(c => `
+    <button class="currency-btn ${c.type} ${c.cls}" onclick="addMoney(${c.value})">
+      <span class="c-label">${c.label}</span>
+      <span class="c-sub">${c.sub}</span>
+    </button>
+  `).join('');
+}
+
+function addMoney(value) {
+  addedMoney.push(value);
+  playCoin();
+  updatePayDisplay();
+}
+
+document.getElementById('payCancelBtn').onclick = () => { playClick(); closeModal('pay-modal'); };
+
+document.getElementById('payConfirmBtn').onclick = () => {
+  const total = getTotal();
+  const paid  = getPaid();
+  if (paid < total) { playError(); return; }
+  const change = paid - total;
+  playCharin();
+  document.getElementById('res-total').textContent  = yen(total);
+  document.getElementById('res-paid').textContent   = yen(paid);
+  document.getElementById('res-change').textContent = yen(change);
+  document.getElementById('resultIcon').textContent  = change === 0 ? '🎯' : '🎉';
+  document.getElementById('resultTitle').textContent = change === 0 ? 'ぴったり！すごい！' : 'かえたよ！';
+  closeModal('pay-modal');
+  openModal('result-modal');
+  launchConfetti();
+};
+
+document.getElementById('resultCloseBtn').onclick = () => {
+  playTiroririn(); cart = []; pickNewTheme(); renderCart(); closeModal('result-modal');
+};
+
+// ===== MODAL =====
+function openModal(id)  { document.getElementById(id).classList.add('open'); }
+function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+document.querySelectorAll('.modal-overlay').forEach(o => {
+  o.addEventListener('click', e => {
+    if (e.target !== o) return;
+    if (o.id === 'result-modal') return;
+    playClick(); o.classList.remove('open');
+  });
+});
+
+// ===== SETTINGS =====
+document.getElementById('settingsBtn').onclick = () => { playClick(); renderSettings(); openModal('settings-modal'); };
+document.getElementById('settingsCloseBtn').onclick = () => { playClick(); closeModal('settings-modal'); };
+
+function renderSettings() {
+  const list = document.getElementById('settingsProductList');
+  const products = allProducts();
+  if (!products.length) {
+    list.innerHTML = '<div style="color:#bbb;padding:8px">しょうひんがありません</div>';
+  } else {
+    list.innerHTML = products.map(p => `
+      <div class="settings-item">
+        <span class="si-emoji">${p.emoji}</span>
+        <div class="si-info">
+          <div class="si-name">${p.name}</div>
+          <div class="si-price">${yen(p.price)}${p.isDefault?' （ランダム）':''}</div>
+        </div>
+        ${p.isDefault ? '' : `<button class="si-del" onclick="deleteCustomProduct(${p.id})">けす</button>`}
+      </div>
+    `).join('');
+  }
+  renderEmojiPicker();
+}
+
+function deleteCustomProduct(id) {
+  customProducts = customProducts.filter(p => p.id !== id);
+  cart = cart.filter(c => c.id !== id);
+  saveCustomProducts(); renderProducts(); renderCart(); renderSettings(); playRemove();
+}
+
+function renderEmojiPicker() {
+  document.getElementById('emojiPicker').innerHTML = EMOJIS.map(e => `
+    <span class="${e===selectedEmoji?'selected':''}" onclick="selectEmoji('${e}')">${e}</span>
+  `).join('');
+}
+
+function selectEmoji(e) { selectedEmoji = e; playClick(); renderEmojiPicker(); }
+
+document.getElementById('addProductBtn').onclick = () => {
+  const name  = document.getElementById('newName').value.trim();
+  const price = parseInt(document.getElementById('newPrice').value);
+  if (!name)        { alert('しょうひん名をいれてね！'); return; }
+  if (!price||price<1) { alert('ねだんをいれてね！'); return; }
+  customProducts.push({ id: nextCustomId++, emoji: selectedEmoji, name, price, food: true });
+  saveCustomProducts();
+  document.getElementById('newName').value = '';
+  document.getElementById('newPrice').value = '';
+  playAdd(); renderProducts(); renderSettings();
+};
+
+// ===== SOUND TOGGLE =====
+document.getElementById('soundBtn').onclick = () => {
+  soundEnabled = !soundEnabled;
+  document.getElementById('soundBtn').textContent = soundEnabled ? '🔊' : '🔇';
+  if (soundEnabled) playClick();
+};
+
+// ===== CONFETTI =====
+const canvas = document.getElementById('confetti-canvas');
+const ctx2 = canvas.getContext('2d');
+let particles = [], raf = null;
+
+function launchConfetti() {
+  canvas.width = window.innerWidth; canvas.height = window.innerHeight;
+  particles = Array.from({length:130}, () => ({
+    x: Math.random()*canvas.width, y: Math.random()*canvas.height - canvas.height,
+    size: Math.random()*10+6,
+    color: ['#FF6B6B','#FFE66D','#4ECDC4','#6BCB77','#FF8E53','#C77DFF'][Math.floor(Math.random()*6)],
+    vx: (Math.random()-0.5)*4, vy: Math.random()*3+2,
+    rot: Math.random()*360, rotV: (Math.random()-0.5)*8,
+    shape: Math.random()>0.5?'rect':'circle',
+  }));
+  if (raf) cancelAnimationFrame(raf);
+  animConf();
+  setTimeout(() => { cancelAnimationFrame(raf); ctx2.clearRect(0,0,canvas.width,canvas.height); }, 3000);
+}
+
+function animConf() {
+  ctx2.clearRect(0,0,canvas.width,canvas.height);
+  particles.forEach(p => {
+    p.x+=p.vx; p.y+=p.vy; p.rot+=p.rotV;
+    ctx2.save(); ctx2.translate(p.x,p.y); ctx2.rotate(p.rot*Math.PI/180);
+    ctx2.fillStyle=p.color;
+    if (p.shape==='rect') ctx2.fillRect(-p.size/2,-p.size/4,p.size,p.size/2);
+    else { ctx2.beginPath(); ctx2.arc(0,0,p.size/2,0,Math.PI*2); ctx2.fill(); }
+    ctx2.restore();
+  });
+  particles = particles.filter(p => p.y < canvas.height+20);
+  if (particles.length) raf = requestAnimationFrame(animConf);
+}
+
+// ===== INIT =====
+renderProducts();
+pickNewTheme();
+renderCart();
+renderCurrencyGrid();
+scheduleRare();
+
+// ===== Service Worker（オフライン対応） =====
+// https または localhost のときだけ とうろくされる（iPad で アプリのように うごく）
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  });
+}
+</script>
+</body>
+</html>
